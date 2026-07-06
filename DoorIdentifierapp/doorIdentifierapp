@@ -1,0 +1,1168 @@
+import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { initializeApp } from 'firebase/app';
+import { getAuth, signInAnonymously, onAuthStateChanged } from 'firebase/auth';
+import {
+    getStorage,
+    ref,
+    listAll,
+    getDownloadURL,
+    uploadString,
+    uploadBytes
+} from 'firebase/storage';
+// Import Recharts for the Analytics Graph
+import {
+    LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+    Legend, BarChart, Bar, LabelList
+} from 'recharts';
+
+const firebaseConfig = {
+  apiKey: "AIzaSyBeLGtCj4r2pe0jOvQh8gZTn8bt_nNcgUE",
+  authDomain: "door-identifier-app.firebaseapp.com",
+  projectId: "door-identifier-app",
+  storageBucket: "door-identifier-app.firebasestorage.app",
+  messagingSenderId: "1089384986953",
+  appId: "1:1089384986953:web:b4673f846ffa4793ae8298",
+  measurementId: "G-411WYCZKE8"
+};
+
+// --- CONFIGURATION ---
+const MODEL_FILE_PATH = 'model.json';
+const GOOGLE_API_KEY = "AIzaSyAOyHwMYdipWemwbCz1hYCkhflDVGbLKnE";
+const UPLOAD_PATH = 'user_uploads/';
+
+// --- Helper Components ---
+const Icon = ({ path, className = 'w-6 h-6' }) => (
+  <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" className={className}>
+    <path fillRule="evenodd" d={path} clipRule="evenodd" />
+  </svg>
+);
+
+const UploadIcon = () => <Icon path="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" className="w-6 h-6 stroke-current stroke-2" fill="none"/>;
+const SearchIcon = () => <Icon path="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" className="w-6 h-6 stroke-current stroke-2" fill="none" />;
+const CheckBadgeIcon = () => <Icon path="M9 12.75L11.25 15 15 9.75M21 12c0 1.268-.63 2.4-1.593 3.068a3.745 3.745 0 01-1.043 3.296 3.745 3.745 0 01-3.296 1.043A3.745 3.745 0 0112 21c-1.268 0-2.4-.63-3.068-1.593a3.746 3.746 0 01-3.296-1.043 3.745 3.745 0 01-1.043-3.296A3.746 3.746 0 0112 3c1.268 0 2.4.63 3.068 1.593a3.746 3.746 0 013.296 1.043 3.746 3.746 0 011.043 3.296A3.745 3.745 0 0121 12z" className="w-6 h-6 stroke-current stroke-2" fill="none"/>;
+const LightBulbIcon = () => <Icon path="M12 18v.01M12 15v1m0-11v1m0 4a3 3 0 110-6 3 3 0 010 6zM21 12a9 9 0 11-18 0 9 9 0 0118 0z" className="w-6 h-6 stroke-current stroke-2" fill="none" />;
+const FolderIcon = () => <Icon path="M2.25 12.75V12A2.25 2.25 0 014.5 9.75h15A2.25 2.25 0 0121.75 12v.75m-8.69-6.44l-2.12-2.12a1.5 1.5 0 00-1.061-.44H4.5A2.25 2.25 0 002.25 6v12a2.25 2.25 0 002.25 2.25h15A2.25 2.25 0 0021.75 18V9a2.25 2.25 0 00-2.25-2.25h-5.379a1.5 1.5 0 01-1.06-.44z" className="w-6 h-6 stroke-current stroke-2" fill="none"/>;
+const XMarkIcon = () => <Icon path="M6 18L18 6M6 6l12 12" className="w-6 h-6 stroke-current stroke-2" fill="none" />;
+const CameraIcon = () => <Icon path="M12 8.25c-2.072 0-3.75 1.678-3.75 3.75s1.678 3.75 3.75 3.75 3.75-1.678 3.75-3.75S14.072 8.25 12 8.25zM4.5 7.5A2.25 2.25 0 002.25 9.75v6A2.25 2.25 0 004.5 18h15a2.25 2.25 0 002.25-2.25v-6A2.25 2.25 0 0019.5 7.5h-15z" className="w-6 h-6 stroke-current stroke-2" fill="none"/>;
+const CloudIcon = () => <Icon path="M12.553 13.624a.75.75 0 01-1.106 0 11.21 11.21 0 00-4.426-2.812.75.75 0 11.53-1.302 9.713 9.713 0 013.896 2.457 9.713 9.713 0 013.896-2.457.75.75 0 11.53 1.302 11.21 11.21 0 00-4.426 2.812zM8.25 15.126a.75.75 0 01-1.5 0 12.67 12.67 0 00-1.28-4.218.75.75 0 111.353-.8 11.17 11.17 0 011.127 3.718zM17.25 15.126a.75.75 0 01-1.5 0 11.17 11.17 0 011.127-3.718.75.75 0 111.353.8 12.67 12.67 0 00-1.28 4.218z" />;
+const SparklesIcon = () => <Icon path="M10.788 3.21c.448-1.077 1.976-1.077 2.424 0l2.082 5.007 5.404.433c1.164.093 1.636 1.545.749 2.305l-4.117 3.527 1.257 5.273c.271 1.136-.964 2.033-1.96 1.425L12 18.354 7.373 21.18c-.996.608-2.231-.29-1.96-1.425l1.257-5.273-4.117-3.527c-.887-.76-.415-2.212.749-2.305l5.404-.433 2.082-5.006z" />;
+const RefreshIcon = ({ className = "w-6 h-6" }) => (
+    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor" className={className}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M16.023 9.348h4.992v-.001M2.985 19.644v-4.992m0 0h4.992m-4.993 0l3.181 3.183a8.25 8.25 0 0013.803-3.7M4.031 9.865a8.25 8.25 0 0113.803-3.7l3.181 3.182m0-4.991v4.99" />
+    </svg>
+);
+
+// --- Training Analytics Component ---
+const INITIAL_GRAPH_DATA = [
+  { name: 'Baseline', alpine: 0, serengeti: 0, maple: 0 },
+  { name: 'Current', alpine: 0, serengeti: 0, maple: 0 },
+];
+
+const TrainingAnalytics = ({ storage, trainedHistograms, sampleDoors }) => {
+  const [compositionData, setCompositionData] = useState([]);
+  const [velocityData, setVelocityData] = useState([]);
+  const [totalUserContrib, setTotalUserContrib] = useState(0);
+  const [rawUploadsCount, setRawUploadsCount] = useState(0);
+
+  useEffect(() => {
+    if (storage && trainedHistograms && sampleDoors.length > 0) {
+        calculateAnalytics();
+    }
+  }, [storage, trainedHistograms, sampleDoors]);
+
+  const calculateAnalytics = async () => {
+    try {
+      // 1. Get raw user uploads count (Potential new data)
+      const userUploadsRef = ref(storage, UPLOAD_PATH);
+      try {
+        const userUploadsRes = await listAll(userUploadsRef);
+        setRawUploadsCount(userUploadsRes.items.length);
+      } catch (e) {
+        console.warn("User uploads folder empty or not created yet.");
+      }
+
+      let totalContrib = 0;
+
+      const analysisPromises = sampleDoors.map(async (door) => {
+          // 2. Get Baseline (Actual Files in Storage Folder)
+          const folderRef = ref(storage, door.storageFolder);
+          let baselineCount = 0;
+          try {
+             const folderRes = await listAll(folderRef);
+             baselineCount = folderRes.items.length;
+          } catch(e) {
+              console.warn(`Baseline folder ${door.storageFolder} check failed.`);
+          }
+
+          // 3. Get Current (From Trained Model)
+          const key = `${door.name}-${door.texture}`;
+          const currentCount = trainedHistograms[key]?.sampleCount || 0;
+
+          // 4. Calculate User Contribution (Difference)
+          const userLearned = Math.max(0, currentCount - baselineCount);
+          totalContrib += userLearned;
+
+          // 5. Calculate Heuristic "Learning Velocity" (Accuracy Improvement %)
+          const baseColorAcc = 70 + (Math.log(baselineCount || 1) * 2);
+          const currColorAcc = 70 + (Math.log(currentCount || 1) * 2);
+          const colorGrowth = Math.max(0, currColorAcc - baseColorAcc).toFixed(1);
+
+          const baseTextureAcc = 60 + (Math.log(baselineCount || 1) * 1.5);
+          const currTextureAcc = 60 + (Math.log(currentCount || 1) * 1.5);
+          const textureGrowth = Math.max(0, currTextureAcc - baseTextureAcc).toFixed(1);
+
+          // Format Name Logic
+          let shortName = door.name;
+          if (door.name.includes('Alpine')) shortName = "Red Oak Alpine";
+          else if (door.name.includes('Serengeti')) shortName = "Red Oak Serengeti";
+          else if (door.name.includes('Maple')) shortName = "White Maple Chocolate";
+
+          return {
+              name: shortName,
+              baseline: baselineCount,
+              userAdded: userLearned,
+              colorGrowth: parseFloat(colorGrowth),
+              textureGrowth: parseFloat(textureGrowth)
+          };
+      });
+
+      const results = await Promise.all(analysisPromises);
+      setTotalUserContrib(totalContrib);
+      setCompositionData(results);
+      setVelocityData(results.map(r => ({
+          name: r.name,
+          Color: r.colorGrowth,
+          Texture: r.textureGrowth
+      })));
+
+    } catch (error) {
+      console.warn("Analytics fetch error:", error);
+    }
+  };
+
+  return (
+    <div className="p-6 bg-slate-900 text-white rounded-lg shadow-xl mt-8 border border-slate-700">
+      <div className="mb-6 border-b border-slate-700 pb-4 flex justify-between items-end">
+        <div>
+            <h2 className="text-2xl font-bold text-blue-400 flex items-center gap-2">
+                <CloudIcon className="w-6 h-6" />
+                Training Analytics & Learning Velocity
+            </h2>
+            <p className="text-sm text-slate-400 mt-1">Delineating Firebase Storage Baselines vs. User-Uploaded Learning</p>
+        </div>
+        <div className="text-right">
+            <p className="text-3xl font-bold text-green-400">+{totalUserContrib}</p>
+            <p className="text-xs text-slate-500 uppercase tracking-widest">Total User Samples Learned</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+        <div className="bg-slate-800 p-4 rounded-md border-l-4 border-blue-500">
+          <h3 className="text-slate-400 text-xs uppercase tracking-wider">User Uploads Queue</h3>
+          <div className="flex items-end gap-2">
+             <p className="text-3xl font-bold">{rawUploadsCount}</p>
+             <span className="text-sm text-slate-400 mb-1">Unprocessed</span>
+          </div>
+          <span className="text-xs text-slate-500">Collected in /{UPLOAD_PATH}</span>
+        </div>
+
+        <div className="bg-slate-800 p-4 rounded-md border-l-4 border-green-500">
+          <h3 className="text-slate-400 text-xs uppercase tracking-wider">Total Model Samples</h3>
+          <div className="flex items-end gap-2">
+             <p className="text-3xl font-bold">
+                 {compositionData.reduce((acc, curr) => acc + curr.baseline + curr.userAdded, 0)}
+             </p>
+            <span className="text-sm text-green-400 mb-1">
+               Active
+            </span>
+          </div>
+          <span className="text-xs text-slate-500">Knowledge Base Size</span>
+        </div>
+
+        <div className="bg-slate-800 p-4 rounded-md border-l-4 border-purple-500">
+          <h3 className="text-slate-400 text-xs uppercase tracking-wider">Max Velocity</h3>
+          <p className="text-3xl font-bold">
+            {velocityData.length > 0 ? Math.max(...velocityData.map(d => d.Color)) : 0}%
+          </p>
+          <span className="text-xs text-slate-500">Highest Accuracy Lift</span>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        {/* Graph 1: Data Composition (Baseline vs User) */}
+        <div className="bg-slate-800 p-4 rounded-md shadow-inner">
+          <h4 className="mb-4 font-semibold text-slate-300">Data Source Composition (Baseline vs. Learned)</h4>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={compositionData} layout="vertical" margin={{ top: 5, right: 30, left: 20, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" horizontal={false} />
+                <XAxis type="number" stroke="#94a3b8" />
+                <YAxis dataKey="name" type="category" stroke="#94a3b8" width={180} tick={{fontSize: 12}} />
+                <Tooltip
+                    contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #475569' }}
+                    cursor={{fill: '#334155', opacity: 0.4}}
+                />
+                <Legend />
+                <Bar dataKey="baseline" stackId="a" fill="#64748b" name="Firebase Folder (Baseline)" />
+                <Bar dataKey="userAdded" stackId="a" fill="#3b82f6" name="User Uploads (Learned)" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+
+        {/* Graph 2: Learning Velocity (Accuracy Increase) */}
+        <div className="bg-slate-800 p-4 rounded-md shadow-inner">
+          <h4 className="mb-4 font-semibold text-slate-300">Learning Velocity (% Accuracy Lift)</h4>
+          <div className="h-64 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={velocityData} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+                <XAxis dataKey="name" stroke="#94a3b8" tick={{fontSize: 12}} interval={0} />
+                <YAxis stroke="#94a3b8" unit="%" />
+                <Tooltip
+                    contentStyle={{ backgroundColor: '#1e293b', border: '1px solid #475569' }}
+                    cursor={{fill: '#334155', opacity: 0.4}}
+                />
+                <Legend />
+                <Bar dataKey="Color" fill="#10b981" name="Color Match Lift" />
+                <Bar dataKey="Texture" fill="#f59e0b" name="Texture Match Lift" />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+// --- Gallery Modal Component ---
+const GalleryModal = ({ sample, onClose, isGalleryLoading }) => {
+    if (!sample) return null;
+    return (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50 p-4" onClick={onClose}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col" onClick={e => e.stopPropagation()}>
+                <header className="p-4 border-b flex justify-between items-center">
+                    <div>
+                        <h3 className="text-xl font-bold">{sample.name}</h3>
+                        <p className="text-sm text-gray-500">{sample.texture}</p>
+                        {sample.imageCount === 0 && <span className="text-xs text-red-500 font-semibold">⚠️ 0 Images - Check bucket folder: "{sample.storageFolder}"</span>}
+                    </div>
+                    <button onClick={onClose} className="p-2 rounded-full hover:bg-gray-100">
+                        <XMarkIcon />
+                    </button>
+                </header>
+                <div className="p-6 overflow-y-auto">
+                    {isGalleryLoading ? (
+                        <div className="flex justify-center items-center h-64">
+                            <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600"></div>
+                        </div>
+                    ) : sample.images && sample.images.length > 0 ? (
+                        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                            {sample.images.map((image) => (
+                                <div key={image.id} className="bg-gray-100 rounded-lg overflow-hidden aspect-w-3 aspect-h-4">
+                                    <img src={image.src} alt={`${sample.name} sample`} className="w-full h-full object-cover" />
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <div className="text-center py-10 text-gray-500">
+                             <FolderIcon className="w-12 h-12 mx-auto text-gray-400" />
+                            <p className="mt-2 font-semibold">No images found for this sample.</p>
+                            <p className="text-sm">Please ensure your Firebase Storage has a folder named <strong>{sample.storageFolder}</strong> containing images.</p>
+                        </div>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// --- Camera Modal Component ---
+const CameraModal = ({ isOpen, onClose, onCapture, onNativeCapture, onError }) => {
+    const videoRef = useRef(null);
+    const nativeInputRef = useRef(null);
+    const [stream, setStream] = useState(null);
+    const [isReady, setIsReady] = useState(false);
+
+    const startCamera = async () => {
+        setIsReady(false);
+        try {
+            if (stream) {
+                stream.getTracks().forEach(track => track.stop());
+            }
+            const newStream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: 'environment' }
+            });
+            setStream(newStream);
+            if (videoRef.current) {
+                videoRef.current.srcObject = newStream;
+            }
+        } catch (err) {
+            console.error("Camera access error:", err);
+             onError("Live camera failed. Please try the 'Native Camera' button below.");
+        }
+    };
+
+    useEffect(() => {
+        if (isOpen) {
+            startCamera();
+        } else {
+            if (stream) {
+                 stream.getTracks().forEach(track => track.stop());
+                 setStream(null);
+             }
+        }
+        return () => {
+            if (stream) {
+                currentStream.getTracks().forEach(track => track.stop());
+            }
+        };
+    }, [isOpen]);
+
+    const handleCanPlay = () => setIsReady(true);
+
+    const handleCaptureClick = () => {
+        try {
+            if (!videoRef.current || !isReady) throw new Error("Stream not ready");
+            onCapture(videoRef.current);
+        } catch (e) {
+            console.error("Live capture failed:", e);
+            alert("Live capture failed. Attempting to restart camera...");
+            startCamera();
+        }
+    };
+
+    const triggerNativeInput = () => {
+        if (nativeInputRef.current) {
+            nativeInputRef.current.click();
+        }
+    };
+
+    const handleNativeFileChange = (e) => {
+        if (e.target.files && e.target.files.length > 0) {
+            onNativeCapture(e);
+            onClose();
+        }
+    };
+
+    if (!isOpen) return null;
+
+    return (
+        <div className="fixed inset-0 bg-black bg-opacity-75 flex justify-center items-center z-50 p-4" onClick={onClose}>
+            <div className="bg-white rounded-2xl shadow-2xl w-full max-w-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
+                <div className="relative bg-black">
+                     <video ref={videoRef} autoPlay playsInline onCanPlay={handleCanPlay} className="w-full max-h-[60vh] object-contain" />
+                     {!isReady && (
+                        <div className="absolute inset-0 flex items-center justify-center text-white">
+                             <div className="bg-black/50 px-4 py-2 rounded">Initializing...</div>
+                        </div>
+                     )}
+                </div>
+
+                <div className="p-6 flex flex-col gap-4 items-center justify-center">
+                    <p className="text-sm text-gray-500">Take a photo of the door surface.</p>
+
+                    <div className="flex gap-4 w-full justify-center">
+                        <button
+                            onClick={handleCaptureClick}
+                            disabled={!isReady}
+                            className="p-4 bg-blue-600 rounded-full text-white hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors shadow-lg"
+                            title="Capture from Live View"
+                        >
+                            <CameraIcon className="w-8 h-8"/>
+                        </button>
+                        <button
+                            onClick={startCamera}
+                            className="p-4 bg-gray-200 rounded-full text-gray-700 hover:bg-gray-300 transition-colors shadow-lg"
+                            title="Restart Camera"
+                        >
+                           <RefreshIcon className="w-8 h-8" />
+                        </button>
+                    </div>
+
+                    <div className="w-full border-t border-gray-200 my-2"></div>
+
+                     <button
+                        onClick={triggerNativeInput}
+                        className="w-full py-3 bg-gray-100 text-gray-800 font-bold rounded-lg hover:bg-gray-200 border-2 border-dashed border-gray-300 flex items-center justify-center gap-2"
+                     >
+                         <CameraIcon className="w-5 h-5" />
+                         Use Native Camera App (Universal)
+                     </button>
+                     <input
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        ref={nativeInputRef}
+                        onChange={handleNativeFileChange}
+                        className="hidden"
+                     />
+                </div>
+            </div>
+        </div>
+    );
+};
+
+// --- Main App ---
+export default function App() {
+    const [user, setUser] = useState(null);
+    const [storage, setStorage] = useState(null);
+    const [uploadedImage, setUploadedImage] = useState(null);
+    const [uploadedImageHist, setUploadedImageHist] = useState(null);
+    const [allSortedMatches, setAllSortedMatches] = useState([]);
+    const [isLoading, setIsLoading] = useState(false);
+    const [loadingMessage, setLoadingMessage] = useState('');
+    const [error, setError] = useState('');
+    const [selectedMatchId, setSelectedMatchId] = useState(null);
+    const [displayCount, setDisplayCount] = useState(3);
+    const [corsError, setCorsError] = useState(false);
+
+    // Define samples with explicit storage folder paths
+    const [sampleDoors, setSampleDoors] = useState([
+        { id: 1, name: 'Red Oak, Alpine', texture: 'AL18', storageFolder: 'redoakalpine', images: [], imageCount: 0 },
+        // ✅ CORRECTED PATH: 'redoakserengeti' (single 't')
+        { id: 3, name: 'Red Oak, Serengeti', texture: 'SE18', storageFolder: 'redoakserengeti', images: [], imageCount: 0 },
+        { id: 9, name: 'Select White Maple, Chocolate', texture: 'CH18', storageFolder: 'selectwhitemaple', images: [], imageCount: 0 },
+    ]);
+    const [trainedHistograms, setTrainedHistograms] = useState(null);
+    const [viewingSample, setViewingSample] = useState(null);
+    const [isCameraOpen, setIsCameraOpen] = useState(false);
+    const [promptAddToLibrary, setPromptAddToLibrary] = useState(null);
+    const [isCorrecting, setIsCorrecting] = useState(false);
+    const [improvement, setImprovement] = useState(null);
+    const [isGalleryLoading, setIsGalleryLoading] = useState(false);
+
+    const fileInputRef = useRef(null);
+    const canvasRef = useRef(null);
+    const resultsRef = useRef(null);
+
+    const isFirebaseConfigured = firebaseConfig.apiKey !== "YOUR_API_KEY";
+    const HISTOGRAM_BINS = 16;
+
+    // --- Firebase & Model Loading ---
+    useEffect(() => {
+        if (isFirebaseConfigured) {
+            try {
+                const app = initializeApp(firebaseConfig);
+                const auth = getAuth(app);
+                const storageInstance = getStorage(app);
+
+                setStorage(storageInstance);
+
+                signInAnonymously(auth).catch((err) => {
+                    console.warn("Anonymous auth failed details:", err);
+                    if (err.code === 'auth/configuration-not-found' || err.code === 'auth/operation-not-allowed' || err.code === 'auth/admin-restricted-operation') {
+                        setError(
+                            <div className="text-left p-2">
+                                <p className="font-bold mb-2 text-red-700">⚠️ Authentication Required</p>
+                                <p className="mb-2 text-sm">Your Firebase project does not have Anonymous Sign-in enabled.</p>
+                                <ol className="list-decimal list-inside text-xs mb-3 space-y-1">
+                                    <li>Go to <a href="https://console.firebase.google.com/project/door-identifier-app/authentication/providers" target="_blank" rel="noreferrer" className="underline text-blue-600 font-bold">Firebase Console &gt; Authentication</a></li>
+                                    <li>Click "Get Started" if you haven't set it up.</li>
+                                    <li>Click the "Sign-in method" tab.</li>
+                                    <li>Click "Anonymous".</li>
+                                    <li>Switch "Enable" to <strong>On</strong> and click <strong>Save</strong>.</li>
+                                </ol>
+                                <button onClick={() => window.location.reload()} className="bg-blue-600 text-white px-3 py-1 rounded text-xs font-bold">I've done this, Refresh Page</button>
+                            </div>
+                        );
+                    } else {
+                        setError(`Authentication failed: ${err.message}`);
+                    }
+                });
+
+                const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+                    setUser(currentUser);
+                    if (currentUser) {
+                        setError((prev) => (typeof prev === 'string' && prev.includes("Authentication") ? '' : prev));
+                    }
+                });
+                return () => unsubscribe();
+
+            } catch (e) {
+                console.error("Firebase initialization error:", e);
+                setError("Firebase configuration is invalid.");
+            }
+        } else {
+            setError("Firebase is not configured. Please add config.");
+        }
+    }, [isFirebaseConfigured]);
+
+    // Load Model (or Train on 404)
+    useEffect(() => {
+        if (storage && user) {
+            setIsLoading(true);
+            setLoadingMessage("Loading model from Firebase Storage...");
+
+            const modelRef = ref(storage, MODEL_FILE_PATH);
+            getDownloadURL(modelRef)
+                .then(url => fetch(url))
+                .then(response => {
+                    if (!response.ok) throw new Error(`Failed to fetch model file: ${response.statusText}`);
+                    return response.json();
+                })
+                .then(modelData => {
+                    setTrainedHistograms(modelData);
+                    setSampleDoors(prevDoors => prevDoors.map(door => {
+                        const key = `${door.name}-${door.texture}`;
+                        const trainedData = modelData[key];
+                        return {
+                            ...door,
+                            imageCount: trainedData ? trainedData.sampleCount : 0,
+                            images: trainedData ? [{ id: 'pre-trained', src: trainedData.displaySrc }] : [],
+                        };
+                    }));
+                    setError('');
+                })
+                .catch(err => {
+                    if (err.code === 'storage/object-not-found' || (err.message && err.message.includes("404"))) {
+                        console.log("Model not found. Triggering auto-training...");
+                        setTimeout(() => runTraining(), 100);
+                    } else if (err.code === 'storage/retry-limit-exceeded' || err.code === 'storage/unauthorized') {
+                        console.error("Storage connection error:", err);
+                        setError(
+                            <div className="text-left">
+                                <p className="font-bold mb-1">Permission Denied or Network Error</p>
+                                <p className="mb-2">Please ensure your Firebase Storage Rules allow access.</p>
+                            </div>
+                        );
+                    } else {
+                        console.error("Error fetching model from Storage:", err);
+                        setError(`Could not load model: ${err.message}`);
+                    }
+                    setTrainedHistograms({});
+                })
+                .finally(() => {
+                    setIsLoading(false);
+                    setLoadingMessage('');
+                });
+        }
+    }, [storage, user]);
+
+
+    // --- Analysis Core ---
+    const createColorHistogram = useCallback((imageData) => {
+        const bins = HISTOGRAM_BINS;
+        const hist = new Array(bins * bins * bins).fill(0);
+        const { data } = imageData;
+        const binSize = 256 / bins;
+        for (let i = 0; i < data.length; i += 4) {
+            const r = Math.floor(data[i] / binSize);
+            const g = Math.floor(data[i + 1] / binSize);
+            const b = Math.floor(data[i + 2] / binSize);
+            hist[r * bins * bins + g * bins + b]++;
+        }
+        const totalPixels = data.length / 4;
+        for (let i = 0; i < hist.length; i++) {
+            hist[i] /= totalPixels;
+        }
+        return hist;
+    }, [HISTOGRAM_BINS]);
+
+    const compareHistograms = (h1, h2) => {
+        if (!h1 || !h2 || h1.length !== h2.length) return Infinity;
+        let d = 0;
+        for (let i = 0; i < h1.length; i++) {
+            d += Math.pow(h1[i] - h2[i], 2);
+        }
+        return Math.sqrt(d);
+    };
+
+    const getHistogramsFromImageSrc = useCallback((imageSrc) => {
+        return new Promise((resolve) => {
+            const img = new Image();
+            img.crossOrigin = "Anonymous";
+            img.src = imageSrc;
+
+            img.onload = () => {
+                const canvas = canvasRef.current;
+                const ctx = canvas?.getContext('2d');
+                if (!ctx) return resolve(null);
+                const MAX_WIDTH = 120;
+                const scale = Math.min(1, MAX_WIDTH / img.width);
+                canvas.width = img.width * scale;
+                canvas.height = img.height * scale;
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                try {
+                    const iData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+                    resolve({
+                        histograms: { color: createColorHistogram(iData) },
+                        dataUrl: dataUrl
+                    });
+                } catch (e) {
+                    console.warn("CORS blocked image analysis:", imageSrc);
+                    setCorsError(true);
+                    resolve(null);
+                }
+            };
+            img.onerror = () => {
+                 console.warn("Failed to load image source:", imageSrc);
+                 setCorsError(true);
+                 resolve(null);
+            };
+        });
+    }, [createColorHistogram]);
+
+    const scoreToConfidence = (score) => Math.max(0, Math.round((1 - score / 0.5) * 100));
+
+
+    // --- Main Logic ---
+    const resetAnalysis = () => {
+        setAllSortedMatches([]);
+        setError('');
+        setSelectedMatchId(null);
+        setDisplayCount(3);
+        setPromptAddToLibrary(null);
+        setIsCorrecting(false);
+        setImprovement(null);
+        setCorsError(false);
+    };
+
+    const handleImageUpload = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        if (!file.type.startsWith('image/')) {
+            setError('Please upload a valid image file.');
+            return;
+        }
+        resetAnalysis();
+        uploadForLearning(file);
+        const reader = new FileReader();
+        reader.onload = (event) => {
+            setUploadedImage(event.target.result);
+            analyzeImage(event.target.result);
+        };
+        reader.readAsDataURL(file);
+    };
+
+    const uploadForLearning = async (file) => {
+        if (!storage || !user) return;
+        try {
+            const fileName = `${Date.now()}_${file.name}`;
+            const uploadRef = ref(storage, `${UPLOAD_PATH}${fileName}`);
+            await uploadBytes(uploadRef, file);
+            console.log("User image uploaded for future learning.");
+        } catch (err) {
+            console.warn("Failed to upload image for learning:", err);
+            setError(`Learning upload failed: ${err.message}. Check user_uploads folder permissions.`);
+        }
+    };
+
+    const handleCameraCapture = (videoElement) => {
+        try {
+            if (!videoElement || videoElement.videoWidth === 0) {
+                setError("Camera stream interrupted. Please try again or use native camera.");
+                setIsCameraOpen(false);
+                return;
+            }
+            resetAnalysis();
+
+            const canvas = canvasRef.current;
+            if (!canvas) {
+                setError("Internal error: Canvas not ready.");
+                setIsCameraOpen(false);
+                return;
+            }
+
+            const ctx = canvas.getContext('2d');
+            canvas.width = videoElement.videoWidth;
+            canvas.height = videoElement.videoHeight;
+            ctx.drawImage(videoElement, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg');
+
+            canvas.toBlob((blob) => {
+                if (blob) {
+                    const file = new File([blob], "camera_capture.jpg", { type: "image/jpeg" });
+                    uploadForLearning(file);
+                }
+            }, 'image/jpeg');
+
+            setUploadedImage(dataUrl);
+            analyzeImage(dataUrl);
+            setIsCameraOpen(false);
+        } catch (e) {
+            console.error("Live capture processing failed:", e);
+            setError("Could not capture photo. Please try the 'Native Camera' button.");
+            setIsCameraOpen(false);
+        }
+    };
+
+    const analyzeImage = async (imageSrc) => {
+        if (!trainedHistograms || Object.keys(trainedHistograms).length === 0) {
+            console.log("Model not ready. Attempting just-in-time training...");
+            await runTraining();
+            return;
+        }
+        setIsLoading(true);
+        setLoadingMessage("Analyzing photo...");
+        const analysisResult = await getHistogramsFromImageSrc(imageSrc);
+        setUploadedImageHist(analysisResult?.histograms);
+        if (!analysisResult?.histograms) {
+            setIsLoading(false);
+            return;
+        }
+        setLoadingMessage("Comparing samples...");
+        findClosestMatches(analysisResult.histograms);
+    };
+
+    const findClosestMatches = ({ color: uploadedColorHist }) => {
+        if (!trainedHistograms) return;
+        const focusedKeys = sampleDoors.map(door => `${door.name}-${door.texture}`);
+        const focusedHistograms = Object.entries(trainedHistograms)
+            .filter(([key]) => focusedKeys.includes(key))
+            .reduce((obj, [key, value]) => {
+                obj[key] = value;
+                return obj;
+            }, {});
+
+        const matches = Object.entries(focusedHistograms).map(([key, trainingData]) => {
+            if (!trainingData.avgHistogram) return null;
+            const score = compareHistograms(uploadedColorHist, trainingData.avgHistogram);
+            return { id: key, name: trainingData.displayName, texture: trainingData.texture, src: trainingData.displaySrc, score, confidence: scoreToConfidence(score), refPhotoCount: trainingData.sampleCount };
+        }).filter(Boolean);
+
+        matches.sort((a, b) => a.score - b.score);
+        setTimeout(() => {
+            setAllSortedMatches(matches);
+            setIsLoading(false);
+            setLoadingMessage('');
+        }, 500);
+    };
+
+
+    const handleMatchSelection = (id) => {
+        setSelectedMatchId(id);
+        setPromptAddToLibrary(id);
+    };
+
+    const handleCorrection = (door) => {
+        const key = `${door.name}-${door.texture}`;
+        handleMatchSelection(key);
+        setIsCorrecting(false);
+        resultsRef.current?.scrollIntoView({ behavior: 'smooth' });
+    };
+
+    const handleAddToLibrary = async () => {
+        if (!promptAddToLibrary || !uploadedImageHist || !storage || !user) return;
+
+        const modelRef = ref(storage, MODEL_FILE_PATH);
+        try {
+            let currentModelData = {};
+            try {
+                const url = await getDownloadURL(modelRef);
+                const response = await fetch(url);
+                if (!response.ok) throw new Error("Failed to fetch current model");
+                currentModelData = await response.json();
+            } catch (fetchErr) {
+                 if (fetchErr.code === 'storage/object-not-found') {
+                    currentModelData = {};
+                 } else {
+                    throw fetchErr;
+                 }
+            }
+
+            const target = currentModelData[promptAddToLibrary];
+            if (target) {
+                const oldScore = compareHistograms(uploadedImageHist.color, target.avgHistogram);
+                const currentTotal = target.avgHistogram.map(val => val * target.sampleCount);
+                const newTotal = currentTotal.map((val, i) => val + uploadedImageHist.color[i]);
+                target.avgHistogram = newTotal.map(val => val / (target.sampleCount + 1));
+                target.sampleCount += 1;
+                const newScore = compareHistograms(uploadedImageHist.color, target.avgHistogram);
+                setImprovement({ from: scoreToConfidence(oldScore), to: scoreToConfidence(newScore) });
+
+                const modelString = JSON.stringify(currentModelData);
+                await uploadString(modelRef, modelString, 'raw', { contentType: 'application/json' });
+
+                setPromptAddToLibrary('added');
+                setTrainedHistograms(currentModelData);
+            } else {
+                 setError("Selected sample not in the model. Please re-train model.");
+                 setPromptAddToLibrary(null);
+            }
+        } catch (e) {
+            console.error("Error updating model:", e);
+            setError(`Could not save improvements: ${e.message}`);
+            setPromptAddToLibrary(null);
+        }
+    };
+
+    const showMoreMatches = () => setDisplayCount(p => Math.min(p + 3, allSortedMatches.length));
+
+    const handleViewSample = async (door) => {
+        setViewingSample(door);
+        if ((door.images.length <= 1 && door.images[0]?.id === 'pre-trained') || door.images.length === 0) {
+            if (!storage || !user) {
+                console.error("Firebase Storage not initialized or user not logged in.");
+                return;
+            }
+            setIsGalleryLoading(true);
+            try {
+                const doorPath = door.storageFolder;
+                const listRef = ref(storage, doorPath);
+                const res = await listAll(listRef);
+
+                const sortedItems = res.items.sort((a, b) => a.name.localeCompare(b.name));
+
+                const fetchedImages = await Promise.all(sortedItems.map(async (itemRef) => {
+                    const url = await getDownloadURL(itemRef);
+                    return { id: itemRef.name, src: url };
+                }));
+
+                setSampleDoors(prevDoors => prevDoors.map(d => d.id === door.id ? { ...d, images: fetchedImages } : d));
+                setViewingSample(prev => ({ ...prev, images: fetchedImages }));
+            } catch (err) {
+                console.error("Failed to fetch gallery:", err);
+                 if (err.code === 'storage/retry-limit-exceeded' || err.code === 'storage/unauthorized') {
+                    setError(
+                        <div className="text-left text-sm">
+                            <p className="font-bold">Permission Denied</p>
+                            <p>Check Firebase Storage Rules.</p>
+                        </div>
+                    );
+                 } else {
+                    setError(`Failed to load gallery for ${door.name}. Check path: ${door.storageFolder}`);
+                 }
+            } finally {
+                setIsGalleryLoading(false);
+            }
+        }
+    };
+
+
+    const runTraining = async () => {
+        if (!storage) { setError("Firebase Storage not connected."); return; }
+        if (!user) { setError("Waiting for authentication..."); return; }
+
+        const doorsToTrain = sampleDoors;
+
+        setCorsError(false);
+        setIsLoading(true); setLoadingMessage('Connecting to Firebase Storage...');
+        setError('');
+
+        try {
+            const finalModel = {};
+            let hasFailures = false;
+
+            for (const door of doorsToTrain) {
+                setLoadingMessage(`Fetching ${door.name}...`);
+
+                const doorPath = door.storageFolder;
+                const listRef = ref(storage, doorPath);
+
+                let imageUrls = [];
+                try {
+                    const res = await listAll(listRef);
+                    const sortedItems = res.items.sort((a, b) => a.name.localeCompare(b.name));
+                    imageUrls = await Promise.all(sortedItems.map(itemRef => getDownloadURL(itemRef)));
+                } catch (listError) {
+                     console.warn(`Could not list images for ${door.name} at ${doorPath}:`, listError);
+                     if (listError.code === 'storage/retry-limit-exceeded' || listError.code === 'storage/unauthorized') {
+                        throw new Error(`Permission denied for '${doorPath}'. Check Storage Rules.`);
+                     }
+                     continue;
+                }
+
+                if (imageUrls.length === 0) {
+                     console.warn(`No images found at ${doorPath}`);
+                     // Explicitly warn in UI about missing folder
+                     // alert(`Warning: No images found in folder "${doorPath}". Please check your bucket.`);
+                     hasFailures = true;
+                     continue;
+                }
+
+                const key = `${door.name}-${door.texture}`;
+                const avgHistogram = new Array(HISTOGRAM_BINS ** 3).fill(0);
+                let processedCount = 0;
+                let firstImageDataUrl = null;
+
+                for (let j = 0; j < imageUrls.length; j++) {
+                    setLoadingMessage(`Analyzing ${door.name} (${j + 1}/${imageUrls.length})...`);
+                    const analysisResult = await getHistogramsFromImageSrc(imageUrls[j]);
+                    if (analysisResult && analysisResult.histograms) {
+                        if (!firstImageDataUrl) {
+                            firstImageDataUrl = analysisResult.dataUrl;
+                        }
+                        processedCount++;
+                        for (let i = 0; i < avgHistogram.length; i++) {
+                            avgHistogram[i] += analysisResult.histograms.color[i];
+                        }
+                    } else {
+                        hasFailures = true;
+                    }
+                }
+
+                if (processedCount > 0) {
+                    for (let i = 0; i < avgHistogram.length; i++) {
+                        avgHistogram[i] /= processedCount;
+                    }
+                    finalModel[key] = {
+                        avgHistogram,
+                        displayName: door.name,
+                        texture: door.texture,
+                        displaySrc: firstImageDataUrl,
+                        sampleCount: processedCount
+                    };
+                }
+            }
+
+            if (Object.keys(finalModel).length === 0) {
+                if (corsError) {
+                    throw new Error("CORS blocked access to all images.");
+                } else {
+                    throw new Error("No images could be processed. Check paths.");
+                }
+            }
+
+            setLoadingMessage("Saving focused model...");
+            const modelRef = ref(storage, MODEL_FILE_PATH);
+            const modelString = JSON.stringify(finalModel);
+            await uploadString(modelRef, modelString, 'raw', { contentType: 'application/json' });
+
+            setTrainedHistograms(finalModel);
+            // Refresh the sample doors state with new counts
+            setSampleDoors(prevDoors => prevDoors.map(door => {
+                const key = `${door.name}-${door.texture}`;
+                const trainedData = finalModel[key];
+                return {
+                    ...door,
+                    imageCount: trainedData ? trainedData.sampleCount : 0,
+                    images: trainedData ? [{ id: 'pre-trained', src: trainedData.displaySrc }] : [],
+                };
+            }));
+
+            if (corsError) {
+                alert("Partial Success. Some images failed due to CORS/Access, but a model was saved with the readable images.");
+            } else if (hasFailures) {
+                alert("Partial Success. Some folders were empty or had unreadable images, but a model was saved.");
+            } else {
+                alert("Success! Model trained and saved to Firebase Storage."); // ✅ Updated text
+            }
+        } catch (err) {
+            console.error("Training failed:", err);
+            if (err.message.includes("Permission denied") || err.message.includes("CORS") || corsError) {
+                setError(
+                    <div className="text-left">
+                         <p className="font-bold mb-1 text-red-700">CORS Configuration Needed</p>
+                         <p className="mb-2 text-sm">Your browser blocked access to the images. This is a security feature.</p>
+                         <p className="mb-2 text-sm"><strong>To fix this, you MUST configure CORS on your Google Cloud Bucket.</strong></p>
+                         <ol className="list-decimal list-inside text-xs mb-3 space-y-1">
+                            <li>Go to the <a href="https://console.cloud.google.com/home/dashboard" target="_blank" rel="noreferrer" className="underline text-blue-600">Google Cloud Console</a> (select your project).</li>
+                            <li>Open the <strong>Cloud Shell</strong> (icon in top right).</li>
+                            <li>Paste and run this command to create a CORS file:</li>
+                            <pre className="bg-gray-100 p-2 rounded my-1 select-all">
+                                {`echo '[{"origin": ["*"],"method": ["GET"],"maxAgeSeconds": 3600}]' > cors.json`}
+                            </pre>
+                            <li>Run this command to apply it to your bucket:</li>
+                            <pre className="bg-gray-100 p-2 rounded my-1 select-all">
+                                {`gsutil cors set cors.json gs://door-identifier-app.firebasestorage.app`}
+                            </pre>
+                         </ol>
+                    </div>
+                );
+            } else {
+                setError(`Training failed: ${err.message}`);
+            }
+        } finally {
+            setIsLoading(false);
+            setLoadingMessage('');
+        }
+    };
+
+
+    return (
+        <div className="bg-gray-50 min-h-screen font-sans text-gray-800">
+            <GalleryModal sample={viewingSample} onClose={() => setViewingSample(null)} isGalleryLoading={isGalleryLoading} />
+            <CameraModal
+                isOpen={isCameraOpen}
+                onClose={() => setIsCameraOpen(false)}
+                onCapture={handleCameraCapture}
+                onNativeCapture={handleImageUpload} // Pass this prop
+                onError={setError}
+            />
+            <main className="container mx-auto p-4 md:p-8">
+                <header className="text-center mb-8 md:mb-12">
+                    <h1 className="text-4xl md:text-5xl font-bold text-gray-900">Door Identifier</h1>
+                    <p className="text-lg text-gray-600 mt-2">Powered by Firebase</p>
+                </header>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 items-start">
+                    {/* --- Uploader Column --- */}
+                    <div className="bg-white p-6 rounded-2xl shadow-lg w-full">
+                        <h2 className="text-2xl font-semibold mb-4">Your Door Photo</h2>
+                        <div className="border-2 border-dashed rounded-xl p-4 min-h-[300px] flex justify-center items-center bg-gray-50">
+                            {uploadedImage ? (
+                                <img src={uploadedImage} alt="Uploaded Door" className="max-h-80 rounded-lg object-contain"/>
+                            ) : (
+                                <div className="text-gray-500 text-center">
+                                    <UploadIcon className="w-12 h-12 mx-auto text-gray-400"/>
+                                    <p className="mt-2">Upload a photo to begin</p>
+                                </div>
+                            )}
+                        </div>
+                        <input type="file" ref={fileInputRef} onChange={handleImageUpload} className="hidden" accept="image/*"/>
+                        <div className="grid grid-cols-2 gap-4 mt-4">
+                            <button onClick={() => fileInputRef.current?.click()} className="w-full bg-blue-600 text-white font-bold py-3 px-6 rounded-lg hover:bg-blue-700 flex items-center justify-center gap-2 transition-colors">
+                                <UploadIcon className="w-5 h-5"/>Choose Photo
+                            </button>
+                             <button onClick={() => setIsCameraOpen(true)} className="w-full bg-gray-700 text-white font-bold py-3 px-6 rounded-lg hover:bg-gray-800 flex items-center justify-center gap-2 transition-colors">
+                                <CameraIcon className="w-5 h-5"/>Use Camera
+                            </button>
+                        </div>
+                    </div>
+                    {/* --- Results Column --- */}
+                    <div className="bg-white p-6 rounded-2xl shadow-lg w-full min-h-[440px] flex flex-col" ref={resultsRef}>
+                         <h2 className="text-2xl font-semibold mb-4">Analysis Results</h2>
+                         <div className="flex-grow flex flex-col justify-center items-center p-4 bg-gray-50 rounded-xl">
+                            {isLoading && !loadingMessage.includes("Training") ? (
+                                <div className="text-center">
+                                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto"></div>
+                                    <p className="mt-4 font-semibold">{loadingMessage}</p>
+                                </div>
+                            ) : isCorrecting ? (
+                                 <div className="text-center text-gray-600">
+                                    <LightBulbIcon className="w-12 h-12 mx-auto text-blue-500" />
+                                    <p className="mt-2 font-semibold">Select correct sample below.</p>
+                                </div>
+                            ) : !allSortedMatches.length ? (
+                                <div className="text-center text-gray-500">
+                                    {error ? (
+                                        <div className="text-red-600 bg-red-100 p-4 rounded-lg">
+                                            {/* Error is now potentially JSX */}
+                                            {error}
+                                        </div>
+                                    ) : (
+                                        <>
+                                            <SearchIcon className="w-12 h-12 mx-auto"/>
+                                            <p className="mt-2">Results will appear here.</p>
+                                            <p className="text-xs text-gray-400 mt-4">{trainedHistograms ? "Ready for analysis." : "Model loading..."}</p>
+                                        </>
+                                    )}
+                                </div>
+                            ) : (
+                                <div className="w-full animate-fade-in text-center">
+                                    <h3 className="text-lg font-semibold">Closest Matches</h3>
+                                    <div className={`grid grid-cols-1 ${allSortedMatches.length >= 3 ? 'sm:grid-cols-3' : `sm:grid-cols-${allSortedMatches.length}`} gap-4 mt-4`}>
+                                        {allSortedMatches.slice(0,displayCount).map((match, i)=>{
+                                            const isSelected=selectedMatchId===match.id, isBest=i===0;
+                                            return(
+                                            <div key={match.id} className={`p-3 rounded-lg border-2 transition-all ${isSelected?'border-green-500 bg-green-50 shadow-lg':isBest&&displayCount>=1?'border-blue-500 bg-blue-50':'border-gray-200 bg-white'}`}>
+                                                {isSelected ? (<span className="badge bg-green-500"><CheckBadgeIcon className="stroke-white"/>Selected</span>) : isBest && displayCount>=1 && (<span className="badge bg-blue-500"><CheckBadgeIcon className="stroke-white"/>Best Match</span>)}
+                                                <img src={match.src} alt={match.name} className="w-full h-32 object-cover rounded-md shadow-sm mt-1"/>
+                                                <p className="mt-2 font-semibold text-sm">{match.name}</p>
+                                                <p className="text-xs text-gray-500">{match.texture}</p>
+                                                <div className="font-bold text-lg text-blue-800 my-1">{match.confidence}% <span className="text-xs font-normal text-gray-500">Conf.</span></div>
+                                                {!selectedMatchId && (<button onClick={()=>handleMatchSelection(match.id)} className="w-full mt-2 bg-gray-200 font-semibold py-2 rounded-md hover:bg-gray-300 text-sm transition-colors">This is it!</button>)}
+                                            </div>
+                                            )
+                                        })}
+                                    </div>
+                                    {!selectedMatchId && displayCount < allSortedMatches.length && (
+                                        <button onClick={showMoreMatches} className="w-full mt-4 bg-white text-blue-600 font-bold py-2 rounded-lg border-2 border-blue-600 hover:bg-blue-50 transition-colors">Show More</button>
+                                    )}
+                                    {!selectedMatchId && !isCorrecting && allSortedMatches.length > 0 && (
+                                        <button onClick={() => setIsCorrecting(true)} className="mt-4 text-sm text-gray-600 hover:text-blue-600 font-semibold">
+                                            None of these look right? Select correct.
+                                        </button>
+                                    )}
+                                    {promptAddToLibrary && promptAddToLibrary !== 'added' && (
+                                        <div className="mt-6 p-4 bg-blue-100 text-blue-800 rounded-lg text-center animate-fade-in">
+                                            <p className="font-semibold">Help improve the model!</p>
+                                            <p className="text-sm">Add this photo to the '{trainedHistograms[promptAddToLibrary]?.displayName}' library?</p>
+                                            <div className="flex justify-center gap-4 mt-3">
+                                                <button onClick={handleAddToLibrary} className="bg-blue-600 text-white font-bold py-2 px-6 rounded-lg hover:bg-blue-700 transition-colors">Yes, Add</button>
+                                                <button onClick={() => setPromptAddToLibrary(null)} className="bg-gray-200 text-gray-800 font-bold py-2 px-6 rounded-lg hover:bg-gray-300 transition-colors">No</button>
+                                            </div>
+                                        </div>
+                                    )}
+                                    {promptAddToLibrary === 'added' && (
+                                        <div className="mt-6 p-4 bg-green-100 text-green-800 rounded-lg text-center animate-fade-in">
+                                            <p className="font-semibold">Thank you! Model updated.</p>
+                                            {improvement && <p className="text-sm mt-1">Confidence improved from <strong>{improvement.from}%</strong> to <strong>{improvement.to}%</strong>!</p>}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                </div>
+
+                {/* --- Sample Library --- */}
+                <section className="mt-12">
+                    <div className="text-center mb-6">
+                        <h2 className="text-3xl font-bold">Door Sample Library</h2>
+                         <p className="text-gray-600 mt-2 flex items-center justify-center gap-2">
+                           <LightBulbIcon className="w-5 h-5 text-blue-500"/>
+                           {isCorrecting ? 'Please choose the correct sample below.' : 'Click sample for image gallery.'}
+                        </p>
+                    </div>
+                    {sampleDoors.length > 0 ? (
+                         <div className={`grid grid-cols-2 md:grid-cols-3 lg:grid-cols-3 gap-4 md:gap-6 ${isCorrecting ? 'bg-blue-50 p-4 rounded-lg ring-2 ring-blue-300' : ''}`}>
+                            {sampleDoors.map(door => (
+                                <button key={door.id} onClick={() => isCorrecting ? handleCorrection(door) : handleViewSample(door)} className={`group flex flex-col bg-white rounded-lg shadow-md overflow-hidden hover:shadow-xl hover:-translate-y-1 transition-all duration-300 text-left ${isCorrecting ? 'ring-2 ring-transparent hover:ring-blue-500' : ''}`}>
+                                    <div className="aspect-w-3 aspect-h-4 bg-gray-100">
+                                        {/* Error handling for image loading */}
+                                        <img
+                                            src={door.images.length > 0 ? door.images[0].src : 'https://placehold.co/600x800/e2e8f0/475569?text=No+Image'}
+                                            alt={door.name}
+                                            className="w-full h-full object-cover"
+                                            onError={(e) => { e.target.onerror = null; e.target.src='https://placehold.co/600x800/fecaca/991b1b?text=Load+Error'; }}
+                                        />
+                                    </div>
+                                    <div className="p-3 mt-auto border-t">
+                                        <p className="font-semibold text-sm truncate">{door.name}</p>
+                                        <p className="text-xs text-gray-500">{door.texture}</p>
+                                        <div className="flex items-center gap-1 text-sm text-gray-600 mt-2">
+                                            <FolderIcon className="w-5 h-5"/>
+                                            <span>{door.imageCount} photos</span>
+                                        </div>
+                                    </div>
+                                </button>
+                            ))}
+                        </div>
+                    ) : !isLoading && (
+                        <div className="text-center py-10 bg-white rounded-lg shadow-md">
+                            <p className="text-gray-500">Loading samples or none found in model.</p>
+                        </div>
+                    )}
+                </section>
+
+                {/* --- Analytics Section --- */}
+                <div className="mt-12">
+                   <TrainingAnalytics
+                      storage={storage}
+                      currentModelConfidence={allSortedMatches.length > 0 ? allSortedMatches[0].confidence : 0}
+                      currentSampleName={allSortedMatches.length > 0 ? allSortedMatches[0].name : 'None'}
+                      trainedHistograms={trainedHistograms} // Pass this prop
+                      sampleDoors={sampleDoors} // Pass sampleDoors prop for baseline counts
+                   />
+                </div>
+
+                <canvas ref={canvasRef} className="hidden"></canvas>
+            </main>
+            <style>{`
+                .badge { display:inline-flex; align-items:center; gap:0.375rem; color:white; font-size:0.75rem; font-weight:600; padding:0.25rem 0.5rem; border-radius:9999px; margin-bottom:0.5rem; }
+                .badge svg { width:1rem; height:1rem; }
+                .badge.bg-green-500 { background-color:#22c55e; }
+                .badge.bg-blue-500 { background-color:#3b82f6; }
+                .animate-fade-in { animation:fadeIn 0.5s ease-in-out; }
+                @keyframes fadeIn{ from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+                .animate-bounce { animation: bounce 1s infinite; }
+                @keyframes bounce {
+                    0%, 100% { transform: translateY(-25%); animation-timing-function: cubic-bezier(0.8, 0, 1, 1); }
+                    50% { transform: translateY(0); animation-timing-function: cubic-bezier(0, 0, 0.2, 1); }
+                }
+                .aspect-w-3 { position: relative; padding-bottom: 75%; }
+                .aspect-h-4 { position: relative; padding-bottom: 133.33%; }
+                .aspect-w-3 > *, .aspect-h-4 > * { position: absolute; height: 100%; width: 100%; top: 0; right: 0; bottom: 0; left: 0; }
+
+                /* Simple prose styles for Gemini content */
+                .prose p { margin-bottom: 0.75rem; }
+                .prose h3 { margin-bottom: 0.5rem; font-size: 1.125rem; line-height: 1.75rem; }
+                .prose ul { list-style-type: disc; padding-left: 1.25rem; margin-bottom: 0.75rem; }
+                .prose li { margin-bottom: 0.25rem; }
+            `}</style>
+        </div>
+    );
+}

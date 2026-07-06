@@ -1,0 +1,10 @@
+firebase-admin==6.2.0
+google-cloud-storage==2.13.0
+google-cloud-firestore==2.13.1
+numpy==1.26.0
+
+Add your specific ML library here
+
+tensorflow==2.15.0
+
+torch==2.1.0

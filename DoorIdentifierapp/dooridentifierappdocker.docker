@@ -1,0 +1,43 @@
+# Use the official Node.js 20 Alpine image
+FROM node:20-alpine
+
+# Set the working directory inside the container
+WORKDIR /app
+
+# Copy package.json and package-lock.json (if it exists)
+COPY package*.json ./
+
+# Install the dependencies
+RUN npm install
+
+# Copy your application code
+COPY index.js .
+
+# Set the environment variable for the API key
+# ---- IMPORTANT ----
+# You MUST replace "your_api_key_here" with your actual API key
+ENV GOOGLE_CLOUD_API_KEY="AIzaSyDEOAU-9c7aR7OvLvVZk_iHOvjs_Su1rZQ"
+
+# The command to run the application
+# Use the official Node.js 20 Alpine image
+FROM node:20-alpine
+
+# Set the working directory inside the container
+WORKDIR /app
+
+# Copy package.json and package-lock.json (if it exists)
+COPY package*.json ./
+
+# Install the dependencies
+RUN npm install
+
+# Copy your application code
+COPY index.js .
+
+# Set the environment variable for the API key
+# ---- IMPORTANT ----
+# You MUST replace "your_api_key_here" with your actual API key
+ENV GOOGLE_CLOUD_API_KEY="AIzaSyDEOAU-9c7aR7OvLvVZk_iHOvjs_Su1rZQ"
+
+# The command to run the application
+CMD ["node", "index.js"]
